@@ -89,6 +89,16 @@ The body up axis follows a blend of the hit normals and the plane through the fo
 plus a **Wall Probe** along the movement direction that starts the climb before the body reaches a wall.
 With no surface at all the body falls (optional) and turns back to world up.
 
+### Floor walkers: Tilt Limit
+
+For creatures that only walk on floors (e.g. along a NavMesh), turn on **Limit Tilt** and set **Max Tilt Angle**:
+
+- The rays are cast along world up instead of the body's up, so a tilted body doesn't keep finding the slope or wall that tilted it.
+- Wall and edge-wrap hits steeper than the limit are ignored, undersides (ceilings) are never stood on, and the Wall Probe is off.
+- The body's up is clamped to the limit, and turns back to world up when no usable ground is found.
+
+Also turn off **Detect Walls** and **Wrap Around Edges** if the creature should never step onto a wall at all.
+
 The walker ignores its own colliders. Use **Ground Mask** to exclude other layers (e.g. other creatures).
 
 ## Gizmos

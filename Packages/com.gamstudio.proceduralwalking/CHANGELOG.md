@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+- **Tilt Limit** on `ProceduralWalker` (`limitTilt`, `maxTiltAngle`, off by default): keeps floor walkers within an angle of world up.
+  Rays are cast along world up, steep wall/ledge hits and ceilings are ignored, the wall probe is skipped, and the body levels out
+  when no usable ground is found, instead of staying tilted on slopes and stairs.
+
 ### Removed
 - Placeholder spider and demo environment builders, demo scene menu, `SimpleCrawlerController`, `CrawlerFollowCamera`,
   placeholder materials and the EditMode tests. The package now only contains the walking/IK runtime and the rig setup tools.

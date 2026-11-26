@@ -92,6 +92,14 @@ namespace GAMStudio.ProceduralWalking
         [SerializeField] bool fallWhenUngrounded = true;
         [SerializeField] float gravity = 9.81f;
 
+        [Header("Tilt Limit")]
+        [Tooltip("Keep the body within Max Tilt Angle of world up, for creatures that walk on floors only (e.g. along a NavMesh). " +
+                 "The surface rays are cast along world up instead of the body's up, surfaces tilted further than the limit are ignored for walls and ledges, " +
+                 "undersides (ceilings) are never stood on, and the body levels out again when no usable ground is found. Off: walls and ceilings can be climbed.")]
+        [SerializeField] bool limitTilt;
+        [Tooltip("The most the body's up may tilt away from world up, in degrees.")]
+        [SerializeField, Range(0f, 90f)] float maxTiltAngle = 35f;
+
         [Header("Debug")]
         [SerializeField] GizmoDisplay gizmoDisplay = GizmoDisplay.Always;
 
@@ -131,6 +139,10 @@ namespace GAMStudio.ProceduralWalking
         public float StepDuration { get => stepDuration; set => stepDuration = Mathf.Max(0.01f, value); }
         public float StepHeight { get => stepHeight; set => stepHeight = Mathf.Max(0f, value); }
         public float WallProbeDistance { get => wallProbeDistance; set => wallProbeDistance = Mathf.Max(0f, value); }
+        /// <summary>Whether the body is kept within <see cref="MaxTiltAngle"/> of world up (floor walking only).</summary>
+        public bool LimitTilt { get => limitTilt; set => limitTilt = value; }
+        /// <summary>The most the body's up may tilt away from world up while <see cref="LimitTilt"/> is on, in degrees.</summary>
+        public float MaxTiltAngle { get => maxTiltAngle; set => maxTiltAngle = Mathf.Clamp(value, 0f, 90f); }
         public GizmoDisplay GizmoDisplay { get => gizmoDisplay; set => gizmoDisplay = value; }
 
         /// <summary>The body height in use: the configured value, or the one measured from the rest pose.</summary>
@@ -253,7 +265,7 @@ namespace GAMStudio.ProceduralWalking
             }
             groupIds.Sort();
 
-            Vector3 up = body.up;
+            Vector3 up = CastUp();
             foreach (ProceduralLeg leg in activeLegs)
             {
                 Vector3 home = body.TransformPoint(leg.homeLocal);
@@ -270,8 +282,8 @@ namespace GAMStudio.ProceduralWalking
                 leg.IsFootGrounded = leg.HasGround;
             }
 
-            SurfaceNormal = up;
-            SurfacePoint = body.position - up * resolvedBodyHeight;
+            SurfaceNormal = body.up;
+            SurfacePoint = body.position - body.up * resolvedBodyHeight;
             lastPosition = body.position;
             nextGroupIndex = 0;
             idleTime = 0f;
@@ -325,7 +337,7 @@ namespace GAMStudio.ProceduralWalking
         void SenseSurfaces(float deltaTime)
         {
             Transform body = transform;
-            Vector3 up = body.up;
+            Vector3 up = CastUp();
             foreach (ProceduralLeg leg in activeLegs)
             {
                 Vector3 home = body.TransformPoint(leg.homeLocal);
@@ -369,7 +381,9 @@ namespace GAMStudio.ProceduralWalking
             }
 
             fallSpeed = 0f;
-            Vector3 targetNormal = normalSum.sqrMagnitude > 1e-8f ? normalSum.normalized : up;
+            // with the tilt limited, no usable normal means level out again rather than keep the current tilt
+            Vector3 fallbackUp = limitTilt ? Vector3.up : up;
+            Vector3 targetNormal = normalSum.sqrMagnitude > 1e-8f ? normalSum.normalized : fallbackUp;
 
             if (count >= 3 && feetPlaneWeight > 0f)
             {
@@ -378,7 +392,8 @@ namespace GAMStudio.ProceduralWalking
                     targetNormal = Vector3.Lerp(targetNormal, planeNormal, feetPlaneWeight).normalized;
             }
 
-            if (wallProbeDistance > 0f)
+            // a floor walker doesn't start climbing walls it walks towards
+            if (wallProbeDistance > 0f && !limitTilt)
             {
                 Vector3 planarVelocity = Vector3.ProjectOnPlane(Velocity, up);
                 Vector3 probeDirection = planarVelocity.sqrMagnitude > 1e-4f ? planarVelocity.normalized : body.forward;
@@ -388,6 +403,9 @@ namespace GAMStudio.ProceduralWalking
                     targetNormal = Vector3.Slerp(targetNormal, wall.normal, closeness).normalized;
                 }
             }
+
+            if (limitTilt)
+                targetNormal = ClampTilt(targetNormal);
 
             SurfaceNormal = targetNormal;
             SurfacePoint = pointSum / count;
@@ -554,7 +572,7 @@ namespace GAMStudio.ProceduralWalking
 
         void UpdateStepTarget(ProceduralLeg leg)
         {
-            Vector3 up = transform.up;
+            Vector3 up = CastUp();
             Vector3 planarVelocity = Vector3.ProjectOnPlane(leg.HomeVelocity, up);
             Vector3 lead = planarVelocity * (stepDuration * (1f - leg.StepProgress));
             if (planarVelocity.sqrMagnitude > 1e-6f)
@@ -616,14 +634,15 @@ namespace GAMStudio.ProceduralWalking
             Vector3 origin = home + up * castHeight;
             RaycastHit hit;
 
-            if (detectWalls && CastSegment(bodyPosition, origin, out hit))
+            if (detectWalls && CastSegment(bodyPosition, origin, out hit) && IsWithinTilt(hit.normal))
             {
                 point = hit.point;
                 normal = hit.normal;
                 return true;
             }
 
-            if (Cast(origin, -up, castHeight + castDepth, out hit))
+            // the ground straight down: only an underside (a ceiling, facing away from up) is refused, a steep slope is clamped in UpdateBody
+            if (Cast(origin, -up, castHeight + castDepth, out hit) && (!limitTilt || Vector3.Dot(hit.normal, Vector3.up) > 0f))
             {
                 point = hit.point;
                 normal = hit.normal;
@@ -634,7 +653,7 @@ namespace GAMStudio.ProceduralWalking
             {
                 Vector3 below = home - up * castDepth;
                 Vector3 underBody = bodyPosition - up * BodyHeight;
-                if (CastSegment(below, underBody, out hit))
+                if (CastSegment(below, underBody, out hit) && IsWithinTilt(hit.normal))
                 {
                     point = hit.point;
                     normal = hit.normal;
@@ -694,6 +713,20 @@ namespace GAMStudio.ProceduralWalking
                 count++;
             }
             return count > 0 ? Mathf.Max(sum / count, 0.01f) : 0.5f;
+        }
+
+        // The direction the surface rays are cast against: the body's up, or world up while the tilt is limited, so a tilted body
+        // doesn't keep finding the slope or wall that tilted it.
+        Vector3 CastUp() => limitTilt ? Vector3.up : transform.up;
+
+        // Always true without the tilt limit (walls and ceilings are fair game).
+        bool IsWithinTilt(Vector3 normal) => !limitTilt || Vector3.Angle(normal, Vector3.up) <= maxTiltAngle;
+
+        Vector3 ClampTilt(Vector3 normal)
+        {
+            if (Vector3.Angle(normal, Vector3.up) <= maxTiltAngle)
+                return normal;
+            return Vector3.RotateTowards(Vector3.up, normal, maxTiltAngle * Mathf.Deg2Rad, 0f);
         }
 
         static float Blend(float sharpness, float deltaTime) => sharpness <= 0f ? 1f : 1f - Mathf.Exp(-sharpness * deltaTime);
