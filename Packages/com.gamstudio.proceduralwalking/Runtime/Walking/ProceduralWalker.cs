@@ -95,7 +95,9 @@ namespace GAMStudio.ProceduralWalking
         [Header("Tilt Limit")]
         [Tooltip("Keep the body within Max Tilt Angle of world up, for creatures that walk on floors only (e.g. along a NavMesh). " +
                  "The surface rays are cast along world up instead of the body's up, surfaces tilted further than the limit are ignored for walls and ledges, " +
-                 "undersides (ceilings) are never stood on, and the body levels out again when no usable ground is found. Off: walls and ceilings can be climbed.")]
+                 "undersides (ceilings) are never stood on, and the body levels out again when no usable ground is found. " +
+                 "The rays also start at least Cast Height above the parent (the root that stays on the ground, e.g. with a NavMeshAgent), " +
+                 "and the body never falls more than Cast Depth below it, so a body that sank into stairs finds them again. Off: walls and ceilings can be climbed.")]
         [SerializeField] bool limitTilt;
         [Tooltip("The most the body's up may tilt away from world up, in degrees.")]
         [SerializeField, Range(0f, 90f)] float maxTiltAngle = 35f;
@@ -374,6 +376,16 @@ namespace GAMStudio.ProceduralWalking
                 {
                     fallSpeed += gravity * deltaTime;
                     body.position += Vector3.down * (fallSpeed * deltaTime);
+                    // a floor walker's root stays on the ground: never fall further than Cast Depth below it
+                    if (limitTilt && body.parent != null)
+                    {
+                        float floor = body.parent.position.y - castDepth;
+                        if (body.position.y < floor)
+                        {
+                            body.position = new Vector3(body.position.x, floor, body.position.z);
+                            fallSpeed = 0f;
+                        }
+                    }
                     if (alignToSurface)
                         RotateTowards(Vector3.up, deltaTime);
                 }
@@ -632,6 +644,18 @@ namespace GAMStudio.ProceduralWalking
         {
             Vector3 bodyPosition = transform.position;
             Vector3 origin = home + up * castHeight;
+            float reach = castHeight + castDepth;
+            if (limitTilt && transform.parent != null)
+            {
+                // a body that sank below the surface (lagging behind on the way down stairs) would cast from inside the steps, miss them
+                // and fall through the floor: start no lower than Cast Height above the parent (the root, kept on the ground by e.g. a NavMeshAgent)
+                float lift = Vector3.Dot(transform.parent.position + up * castHeight - origin, up);
+                if (lift > 0f)
+                {
+                    origin += up * lift;
+                    reach += lift;
+                }
+            }
             RaycastHit hit;
 
             if (detectWalls && CastSegment(bodyPosition, origin, out hit) && IsWithinTilt(hit.normal))
@@ -642,7 +666,7 @@ namespace GAMStudio.ProceduralWalking
             }
 
             // the ground straight down: only an underside (a ceiling, facing away from up) is refused, a steep slope is clamped in UpdateBody
-            if (Cast(origin, -up, castHeight + castDepth, out hit) && (!limitTilt || Vector3.Dot(hit.normal, Vector3.up) > 0f))
+            if (Cast(origin, -up, reach, out hit) && (!limitTilt || Vector3.Dot(hit.normal, Vector3.up) > 0f))
             {
                 point = hit.point;
                 normal = hit.normal;

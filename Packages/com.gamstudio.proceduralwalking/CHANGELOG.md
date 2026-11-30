@@ -6,6 +6,8 @@
 - **Tilt Limit** on `ProceduralWalker` (`limitTilt`, `maxTiltAngle`, off by default): keeps floor walkers within an angle of world up.
   Rays are cast along world up, steep wall/ledge hits and ceilings are ignored, the wall probe is skipped, and the body levels out
   when no usable ground is found, instead of staying tilted on slopes and stairs.
+  With the limit on, the rays start at least Cast Height above the walker's parent and the body never falls more than Cast Depth
+  below it, so a body that sank into stairs (lagging behind on the way down) finds them again instead of falling through the floor.
 
 ### Removed
 - Placeholder spider and demo environment builders, demo scene menu, `SimpleCrawlerController`, `CrawlerFollowCamera`,

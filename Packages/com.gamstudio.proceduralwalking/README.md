@@ -96,6 +96,7 @@ For creatures that only walk on floors (e.g. along a NavMesh), turn on **Limit T
 - The rays are cast along world up instead of the body's up, so a tilted body doesn't keep finding the slope or wall that tilted it.
 - Wall and edge-wrap hits steeper than the limit are ignored, undersides (ceilings) are never stood on, and the Wall Probe is off.
 - The body's up is clamped to the limit, and turns back to world up when no usable ground is found.
+- The rays start at least **Cast Height** above the walker's parent (the root that stays on the ground, e.g. with a NavMeshAgent), and the body never falls more than **Cast Depth** below it. A body that lags below the surface (on the way down stairs) would otherwise cast from inside the steps, miss them and fall through the floor. So put the walker on a child of the moving root.
 
 Also turn off **Detect Walls** and **Wrap Around Edges** if the creature should never step onto a wall at all.
 
